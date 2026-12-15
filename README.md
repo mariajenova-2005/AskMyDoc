@@ -7,7 +7,7 @@ AskMyDoc is an AI program for chatting with your own document (PDF, Word, text o
 1. **Every answer is proven.** Each answer sentence must cite a sentence of your document, like **[S12]**. An auditor checks each claim against that sentence and marks it **verified**, **loosely supported** or **unverified**.
 2. **It never guesses.** If your document doesn't cover the question, it says so and shows the closest topics it does cover.
 3. **The database is the search engine.** Search runs inside Supabase Postgres using full-text search plus trigram similarity (which tolerates typos). There are no embeddings and no vector database.
-4. **You can see where answers come from.** Every sentence is a star in an animated constellation, and the stars an answer cites light up.
+4. **You can see where answers come from.** A document map in the sidebar shows every sentence as a small square, and the sentences an answer cites are highlighted.
 5. **It remembers.** Your documents, chats and reading progress are saved in a personal library.
 
 ---
@@ -69,7 +69,7 @@ Your file ─► 1. Read in the browser (PDF.js / Mammoth.js), split into senten
                   search_document to search Postgres again by itself
          ─► 7. Auditor checks every claim against its cited sentence
                 (shared words, near-spellings, every number)
-         ─► 8. Answer shown with badges and a confidence ring; cited stars light up;
+         ─► 8. Answer shown with badges and an evidence score; cited sentences are highlighted in the map;
                 the chat and reading progress are saved (amd_messages)
 ```
 
@@ -104,7 +104,7 @@ Your file ─► 1. Read in the browser (PDF.js / Mammoth.js), split into senten
 
 ```
 AskMyDoc/
-├── index.html                  the web app (interface, constellation, auditor)
+├── index.html                  the web app (interface, document map, auditor)
 ├── config.js                   Supabase project URL and anon key
 ├── run.py                      starts a local server and opens the app
 ├── start-windows.bat           double-click to start on Windows
