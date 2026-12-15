@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AskMyDoc</title>
+<meta name="claude:search" content="AskMyDoc is a chat app for asking questions about your own document (PDF, Word, text or markdown), with a Supabase library that saves documents and chats. Every sentence of the document is drawn as a star in an animated constellation, cited stars light up, and every claim in an answer is checked against the document and marked verified, loosely supported or unverified. It also has a self-quiz, a topic map, reading coverage, voice input and read-aloud, like a chat-with-PDF tool with built-in fact checking.">
+<script src="config.js"></script>
+<script src="lib/supabase.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700&family=DM+Sans:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b0e1f);--ink:light-dark(#14172b,#eef0ff);--mut:light-dark(#5b6080,#a6abcc);--card:light-dark(#f2f4ff,#161b38);--line:light-dark(#e1e5f7,#2a3060);--sky1:light-dark(#2b4bff,#1a2590);--sky2:light-dark(#1631d4,#0c1252);--blue:light-dark(#2b4bff,#8fa2ff);--coral:#ff5a5f;--sun:#ffd23f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "DM Sans",system-ui,sans-serif;overflow-x:clip;display:grid;grid-template-rows:auto minmax(0,1fr)}
+h1,h2,h3,b.h{font-family:Sora,"DM Sans",sans-serif;line-height:1.05;margin:0}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;min-height:44px;border-radius:999px}
+button:focus-visible,textarea:focus-visible,input:focus-visible,label:focus-within{outline:3px solid var(--coral);outline-offset:2px}
+svg{flex:none}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px max(16px,2vw);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;margin-right:auto}
+.brand b{font-family:Sora,sans-serif;font-size:22px;letter-spacing:-.02em}
+.brand svg{width:36px;height:36px}
+.seg{display:flex;background:var(--card);border-radius:999px;padding:4px;gap:2px}
+.seg button{padding:0 16px;min-height:40px;font-weight:700;font-size:15px;color:var(--mut);transition:background .25s,color .25s}
+.seg button[aria-pressed=true]{background:var(--blue);color:#fff}
+:root:not([data-theme=light]) .seg button[aria-pressed=true]{color:light-dark(#fff,#0b0e1f)}
+body:not(.ai) #mClaude{display:none}
+.st{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:500;color:var(--mut);padding:0 6px}
+.st i{width:10px;height:10px;border-radius:50%;background:var(--sun);flex:none}
+.st.on i{background:#2b4bff;box-shadow:0 0 0 4px color-mix(in srgb,#2b4bff 22%,transparent)}.st.off i{background:var(--coral)}
+.tb{display:inline-flex;align-items:center;gap:8px;padding:0 16px;font-weight:700;font-size:15px;border:1.5px solid var(--line);transition:transform .2s,border-color .2s}
+.tb:hover{transform:translateY(-2px);border-color:var(--coral)}
+.tb svg{width:18px;height:18px}
+.tb.pri{background:var(--coral);color:#fff;border-color:var(--coral)}
+#file{position:absolute;opacity:0;width:1px;height:1px}
+@media(max-width:1500px){#how .lb,#paste .lb{display:none}#how,#paste{padding:0 13px}}
+@media(max-width:1180px){.st .lb{display:none}}
+@media(max-width:1000px){#libB .lb{display:none}#libB{padding:0 13px}}
+@media(max-width:700px){.brand b{font-size:19px}.tb .lb{display:none}.tb{padding:0 13px}}
+@media(max-width:520px){#top{gap:8px}.brand svg{width:30px;height:30px}.brand b{font-size:17px}.seg button{padding:0 11px;font-size:14px}}
+</style>
+<header id="top">
+  <div class="brand">
+    <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="#2b4bff"/><circle cx="20" cy="22" r="4.5" fill="#fff"/><g fill="#ffd23f"><circle cx="11" cy="12" r="2.4"/><circle cx="29" cy="11" r="2"/><circle cx="31" cy="27" r="2.4"/><circle cx="10" cy="28" r="1.8"/></g><path d="M11 12L20 22M29 11L20 22M31 27L20 22M10 28L20 22" stroke="#ffd23f" stroke-width="1.2" opacity=".8"/></svg>
+    <b>AskMyDoc</b>
+  </div>
+  <div class="seg" role="group" aria-label="Answer mode">
+    <button id="mClaude" aria-pressed="false" title="Claude writes the answer and can search your document itself">Claude</button>
+    <button id="mLocal" aria-pressed="true" title="Answers are picked straight from your document, fully on your device">On-device</button>
+  </div>
+  <span class="st" id="st" title="Backend status"><i></i><span class="lb" id="stt">Connecting…</span></span>
+  <button class="tb" id="libB"><svg viewBox="0 0 20 20"><path d="M3 4h3v12H3zM8 4h3v12H8zM13.2 4.6l2.8-.8 2.6 11.6-2.8.8z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg><span class="lb">My library</span></button>
+  <button class="tb" id="how"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 9v5M10 6.2v.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="lb">How it works</span></button>
+  <button class="tb" id="paste"><svg viewBox="0 0 20 20"><rect x="4" y="3" width="12" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 8h6M7 11h6M7 14h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span class="lb">Paste text</span></button>
+  <label class="tb pri" for="file" style="cursor:pointer;min-height:44px;border-radius:999px"><svg viewBox="0 0 20 20"><path d="M10 13V3M5.5 7.5L10 3l4.5 4.5M3 14v2.5h14V14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lb">Open document</span><input type="file" id="file" accept=".pdf,.docx,.txt,.md,.markdown,.html,.htm,.csv,.json,text/*"></label>
+</header>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);min-height:0}
+#sky{position:relative;background:linear-gradient(160deg,var(--sky1),var(--sky2));color:#fff;overflow:hidden;min-height:0}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:manipulation}
+.info{position:absolute;left:18px;top:16px;right:110px;pointer-events:none}
+.info h1{font-size:clamp(20px,2.4vw,28px);overflow-wrap:anywhere}
+.info p{margin:4px 0 0;font-size:14px;opacity:.8}
+.covr{position:absolute;right:16px;top:14px;width:76px;text-align:center;pointer-events:none;font-size:13px}
+.covr svg{width:64px;height:64px;transform:rotate(-90deg)}
+.covr circle{fill:none;stroke-width:6}.covr .tr{stroke:rgba(255,255,255,.2)}
+.covr .fg{stroke:var(--sun);stroke-linecap:round;stroke-dasharray:163.4;stroke-dashoffset:163.4;transition:stroke-dashoffset 1s cubic-bezier(.2,.8,.2,1)}
+.covr b{position:absolute;left:0;right:0;top:20px;font:700 16px Sora,sans-serif}
+.hint{position:absolute;left:18px;bottom:14px;right:18px;font-size:13px;opacity:.75;pointer-events:none}
+#tip{position:absolute;max-width:300px;background:#fff;color:#14172b;border-radius:14px;padding:10px 12px;font-size:14px;line-height:1.45;box-shadow:0 10px 30px rgba(0,0,30,.35);pointer-events:none;opacity:0;transform:translateY(6px);transition:opacity .15s,transform .15s;z-index:3}
+#tip.on{opacity:1;transform:none}
+#tip small{display:block;color:#2b4bff;font-weight:700;font-size:13px;margin-bottom:2px}
+#src{position:absolute;left:16px;right:16px;bottom:16px;max-width:620px;margin:auto;background:var(--bg);color:var(--ink);border-radius:20px;padding:14px 16px 10px;box-shadow:0 18px 50px rgba(0,0,30,.4);z-index:4;max-height:62%;overflow:auto;animation:rise .35s cubic-bezier(.2,.8,.2,1)}
+#src[hidden]{display:none}
+#src header{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+#src header b{font:700 16px Sora,sans-serif;margin-right:auto}
+#src header button{min-height:36px;width:36px;background:var(--card);font-size:20px;line-height:1}
+#src p{margin:0 0 6px;font-size:15px;padding:6px 10px;border-radius:10px;color:var(--mut)}
+#src p.me{background:var(--sun);color:#14172b;font-weight:500}
+#src p span{font-weight:700;font-size:13px;margin-right:6px}
+#load{position:absolute;inset:0;display:grid;place-items:center;background:rgba(10,20,90,.55);z-index:5}
+#load[hidden]{display:none}
+#load div{background:#fff;color:#14172b;border-radius:20px;padding:18px 20px;width:min(340px,86%);font-weight:500}
+#load i{display:block;height:10px;border-radius:9px;background:#e8ebff;margin-top:12px;overflow:hidden}
+#load i b{display:block;height:100%;width:0;background:linear-gradient(90deg,#2b4bff,#ff5a5f);border-radius:9px;transition:width .3s}
+</style>
+<main>
+<section id="sky" aria-label="Document constellation">
+  <canvas id="cv" aria-label="Each star is one sentence of your document; cited sentences light up"></canvas>
+  <div class="info"><h1 id="dn">Sample: Solar energy guide</h1><p id="ds"></p></div>
+  <div class="covr" aria-label="Reading coverage"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" class="tr"/><circle cx="32" cy="32" r="26" class="fg" id="covfg"/></svg><b id="covp">0%</b>explored</div>
+  <p class="hint">Every star is one sentence. Hover to read it, click to open it. Stars light up when an answer cites them.</p>
+  <div id="tip" role="tooltip"></div>
+  <div id="src" hidden></div>
+  <div id="load" hidden><div><span id="lt">Reading…</span><i><b id="lb"></b></i></div></div>
+</section>
+
+<style>
+#chat{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0;border-left:1px solid var(--line)}
+#log{overflow-y:auto;padding:20px max(16px,2vw) 10px;display:flex;flex-direction:column;gap:14px;scroll-behavior:smooth}
+.msg{max-width:92%;animation:rise .4s cubic-bezier(.2,.8,.2,1)}
+.me{align-self:flex-end;background:var(--coral);color:#fff;padding:10px 16px;border-radius:20px 20px 6px 20px;font-weight:500;white-space:pre-wrap;overflow-wrap:anywhere}
+.bot{align-self:flex-start;background:var(--card);padding:14px 16px;border-radius:20px 20px 20px 6px;width:min(100%,640px)}
+.bot p{margin:0 0 8px}.bot p:last-child{margin:0}
+.think{display:flex;align-items:center;gap:10px;color:var(--mut);font-weight:500}
+.dots{display:inline-flex;gap:4px}.dots i{width:8px;height:8px;border-radius:50%;background:var(--blue);animation:hop 1s infinite}
+.dots i:nth-child(2){animation-delay:.15s;background:var(--coral)}.dots i:nth-child(3){animation-delay:.3s;background:var(--sun)}
+@keyframes hop{0%,60%,100%{transform:none}30%{transform:translateY(-6px)}}
+.tools{display:flex;flex-wrap:wrap;gap:6px}.tools:not(:empty){margin-top:8px}
+.tools span{font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:3px 10px;animation:rise .3s}
+.stream{white-space:pre-wrap;overflow-wrap:anywhere}.stream:not(:empty){margin-top:8px}
+.stream:not(:empty)::after{content:"";display:inline-block;width:8px;height:16px;margin-left:2px;background:var(--coral);vertical-align:-2px;animation:blink .8s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+.claims{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.claims li{display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;animation:rise .45s cubic-bezier(.2,.8,.2,1) both;animation-delay:var(--d)}
+.b{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;margin-top:1px}
+.b svg{width:15px;height:15px}
+.ok .b{background:#2b4bff;color:#fff}.loose .b{background:var(--sun);color:#14172b}.bad .b{background:var(--coral);color:#fff}
+.bad>span:last-child{color:var(--mut)}
+.claims small{display:block;font-size:13px;color:var(--mut)}
+.cite{min-height:28px;padding:0 9px;margin:0 2px;font-size:13px;font-weight:700;background:color-mix(in srgb,var(--blue) 14%,transparent);color:var(--blue);transition:background .2s,color .2s,transform .2s;vertical-align:1px}
+.cite:hover{background:var(--blue);color:var(--bg);transform:translateY(-1px)}
+.af{display:flex;align-items:center;gap:12px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);flex-wrap:wrap}
+.af .ring{width:44px;height:44px;transform:rotate(-90deg)}
+.af circle{fill:none;stroke-width:5}.af .tr{stroke:var(--line)}
+.af .fg{stroke:var(--blue);stroke-linecap:round;stroke-dasharray:113.1;transition:stroke-dashoffset 1.1s cubic-bezier(.2,.8,.2,1) .2s}
+.af div{font-size:14px;line-height:1.35;flex:1 1 180px}.af div b{font:700 18px Sora,sans-serif}
+.af small{color:var(--mut);font-size:13px}
+.sp{margin-left:auto}
+.ic{width:44px;display:grid;place-items:center;background:var(--bg);transition:transform .2s,background .2s}
+.ic:hover{transform:translateY(-2px)}.ic svg{width:20px;height:20px}.ic.on{background:var(--coral);color:#fff}
+body:not(.tts) .say{display:none}
+.note{font-size:14px;color:var(--mut)}
+.via{font-size:13px;color:var(--mut)}
+.silent .sh{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.silent .sh svg{width:26px;height:26px;color:var(--coral)}
+.silent s{display:inline-block;background:color-mix(in srgb,var(--coral) 15%,transparent);border-radius:8px;padding:0 8px;margin:2px;color:var(--coral);font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.chipq,.chips button{min-height:40px;padding:0 14px;border:1.5px solid var(--line);background:var(--bg);font-weight:500;font-size:15px;transition:transform .2s,border-color .2s,background .2s}
+.chipq:hover,.chips button:hover{transform:translateY(-2px);border-color:var(--coral)}
+.tm{display:grid;gap:12px}.tm h3{font-size:16px;margin-bottom:6px}
+.bar{height:8px;border-radius:9px;background:var(--line);overflow:hidden;margin:4px 0 2px}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--blue),var(--coral));border-radius:9px;animation:grow 1s cubic-bezier(.2,.8,.2,1) both}
+@keyframes grow{from{width:0}}
+.quiz .ql{font:700 15px Sora,sans-serif;color:var(--blue)}
+.quiz .qs{font-size:17px}
+.qin{font:inherit;font-size:16px;border:0;border-bottom:2.5px solid var(--coral);background:transparent;color:var(--ink);padding:0 4px;text-align:center;min-width:5ch;max-width:100%}
+.qres{font-weight:700}
+.win{animation:pop .5s}.lose{animation:shake .45s}
+@keyframes pop{40%{transform:scale(1.04)}}
+@keyframes shake{20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:10px max(16px,2vw) 4px;scrollbar-width:none}
+.chips button{flex:none}
+#ask{display:flex;align-items:flex-end;gap:8px;margin:6px max(16px,2vw) 14px;padding:6px 6px 6px 16px;border:2px solid var(--line);border-radius:26px;background:var(--bg);transition:border-color .2s,box-shadow .2s}
+#ask:focus-within{border-color:var(--blue);box-shadow:0 0 0 5px color-mix(in srgb,var(--blue) 15%,transparent)}
+#q{flex:1;border:0;outline:0;resize:none;font:inherit;font-size:16px;background:transparent;color:var(--ink);padding:10px 0;max-height:140px}
+#ask button{width:44px;display:grid;place-items:center;flex:none}
+#ask svg{width:22px;height:22px}
+#send{background:var(--coral);color:#fff;transition:transform .2s}#send:hover{transform:scale(1.08) rotate(-8deg)}
+#mic{background:var(--card)}#mic.on{background:var(--coral);color:#fff;animation:pulse 1.2s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 8px color-mix(in srgb,var(--coral) 25%,transparent)}}
+body:not(.dict) #mic{display:none}
+@media(max-width:860px){html,body{height:auto}body{display:block}main{display:block}#sky{height:440px}#chat{border:0;min-height:86vh;height:86vh}.info{right:96px}}
+</style>
+<section id="chat" aria-label="Chat">
+  <div id="log" aria-live="polite"></div>
+  <div>
+    <div class="chips" role="group" aria-label="Shortcuts">
+      <button data-cmd="sum">Summarize</button>
+      <button data-cmd="quiz">Quiz me</button>
+      <button data-cmd="map">Topic map</button>
+      <button data-cmd="gap">What haven't I read?</button>
+    </div>
+    <form id="ask">
+      <textarea id="q" rows="1" placeholder="Ask your document anything…" aria-label="Your question"></textarea>
+      <button type="button" id="mic" aria-label="Ask by voice" title="Ask by voice"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+      <button type="submit" id="send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2.5-6.5z" fill="currentColor"/></svg></button>
+    </form>
+  </div>
+</section>
+</main>
+
+<style>
+.ov{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:16px}
+.ov[hidden]{display:none}
+#drop{background:rgba(31,55,230,.92);color:#fff}
+#drop div{border:3px dashed rgba(255,255,255,.8);border-radius:28px;padding:48px 32px;text-align:center;width:min(560px,100%)}
+#drop svg{width:64px;height:64px;animation:float 1.4s ease-in-out infinite}
+@keyframes float{50%{transform:translateY(-10px)}}
+#drop b{display:block;font:700 clamp(24px,4vw,34px) Sora,sans-serif;margin-top:10px}
+.modal{background:rgba(8,10,30,.6)}
+.modal>div{background:var(--bg);border-radius:24px;padding:22px;width:min(640px,100%);max-height:90vh;overflow:auto;animation:rise .35s cubic-bezier(.2,.8,.2,1)}
+.modal h2{font-size:clamp(24px,3vw,32px);margin-bottom:14px}
+.steps{list-style:none;padding:0;margin:0;display:grid;gap:12px}
+.steps li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;align-items:start}
+.steps i{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font:700 18px Sora,sans-serif;font-style:normal;color:#fff}
+.steps b{display:block}.steps span{color:var(--mut);font-size:15px}
+.modal .act{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+#pt{width:100%;min-height:220px;font:inherit;font-size:16px;border:2px solid var(--line);border-radius:16px;padding:12px;background:var(--bg);color:var(--ink);resize:vertical}
+#toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:999px;font-weight:500;opacity:0;transition:.3s;z-index:30;pointer-events:none;max-width:90vw;text-align:center}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+</style>
+<div id="drop" class="ov" hidden><div><svg viewBox="0 0 64 64"><path d="M18 6h20l12 12v36a4 4 0 01-4 4H18a4 4 0 01-4-4V10a4 4 0 014-4z" fill="#fff"/><path d="M38 6v12h12" fill="#ffd23f"/><path d="M24 34h16M24 42h16M24 50h10" stroke="#2b4bff" stroke-width="3" stroke-linecap="round"/></svg><b>Drop it here to start chatting</b><p>PDF, Word, text or markdown. It never leaves your device.</p></div></div>
+
+<div id="howM" class="ov modal" hidden role="dialog" aria-modal="true" aria-labelledby="howT"><div>
+  <h2 id="howT">How AskMyDoc works</h2>
+  <ol class="steps">
+    <li><i style="background:#2b4bff">1</i><div><b>Your file is read in the browser</b><span>PDF.js and Mammoth.js pull the text out of PDF and Word files, and the app splits it into numbered sentences: S1, S2, S3…</span></div></li>
+    <li><i style="background:#ff5a5f">2</i><div><b>Supabase stores it</b><span>The document, its sentences, your chat and your reading progress are saved in Postgres tables. Row level security keeps every library private to its own browser key.</span></div></li>
+    <li><i style="background:#e0b000">3</i><div><b>Postgres is the search engine</b><span>One SQL function (amd_search) mixes full-text search with trigram similarity (which tolerates typos) and merges the two rankings. There are no embeddings and no vector database.</span></div></li>
+    <li><i style="background:#2b4bff">4</i><div><b>The silence detector checks first</b><span>If your question's words aren't in the document, the app says so and points you to the closest topics instead of guessing.</span></div></li>
+    <li><i style="background:#ff5a5f">5</i><div><b>Claude answers through an Edge Function</b><span>Claude gets the best sentences plus a search_document tool, so it can search Postgres again by itself. Without an API key, the app picks the best sentences on its own.</span></div></li>
+    <li><i style="background:#e0b000">6</i><div><b>The auditor checks every claim</b><span>Each answer sentence is compared with the sentence it cites (words, near-spellings and every number) and marked verified, loosely supported or unverified. The cited stars light up in the constellation.</span></div></li>
+  </ol>
+  <p class="via" id="engineNote"></p>
+  <div class="act"><button class="tb pri" data-close>Got it</button></div>
+</div></div>
+
+<div id="libM" class="ov modal" hidden role="dialog" aria-modal="true" aria-labelledby="libT"><div>
+  <h2 id="libT">My library</h2>
+  <p class="via" id="libNote">Documents you open are saved to Supabase with their chats and reading progress.</p>
+  <div id="libList" class="lib"></div>
+  <div class="act"><button class="tb" data-close>Close</button></div>
+</div></div>
+<style>
+.lib{display:grid;gap:10px;margin-top:12px}
+.lib .it{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;background:var(--card);border-radius:16px;padding:10px 10px 10px 14px;animation:rise .3s both}
+.lib b{display:block;overflow-wrap:anywhere}.lib small{color:var(--mut);font-size:13px}
+.lib .bar{margin-top:6px}
+.lib .empty{padding:28px;text-align:center;color:var(--mut);background:var(--card);border-radius:16px}
+.del.sure{background:var(--coral);color:#fff;border-color:var(--coral)}
+</style>
+<div id="pasteM" class="ov modal" hidden role="dialog" aria-modal="true" aria-labelledby="pasteT"><div>
+  <h2 id="pasteT">Paste your text</h2>
+  <textarea id="pt" placeholder="Paste notes, an article or a chapter. Lines starting with # become sections."></textarea>
+  <div class="act"><button class="tb" data-close>Cancel</button><button class="tb pri" id="ptgo">Chat with this text</button></div>
+</div></div>
+<div id="toast" role="status"></div>
+
+<script id="eng">
+const Engine=(()=>{
+const STOP=new Set(`a an the and or but if then else of to in on at by for with from as is are was were be been being it its this that these those there here what which who whom whose when where why how do does did doing have has had having i you he she we they me him her us them my your his our their not no nor so than too very can will just should would could may might must shall about into over under again further once all any both each few more most other some such only own same also up down out off now tell explain describe please document doc say says said give much many get got let like way thing things`.split(/\s+/));
+const SUF=["ational","ization","fulness","iveness","ations","ingly","ments","ation","ness","ment","ings","ing","ies","ied","edly","ly","ed","es","s"];
+const stem=w=>{for(const s of SUF)if(w.endsWith(s)&&w.length-s.length>=3)return w.slice(0,-s.length);return w};
+const words=t=>t.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
+const terms=t=>words(t).filter(w=>!STOP.has(w)&&w.length>1).map(stem);
+function tri(t){const s=' '+words(t).join(' ')+' ',m=new Map();for(let i=0;i<s.length-2;i++){const g=s.substr(i,3);m.set(g,(m.get(g)||0)+1)}return m}
+function nrm(m){let s=0;for(const v of m.values())s+=v*v;return Math.sqrt(s)}
+function cos(a,b,na,nb){if(!a.size||!b.size)return 0;let d=0;for(const[k,v]of a){const w=b.get(k);if(w)d+=v*w}return d/((na||nrm(a))*(nb||nrm(b)))}
+function splitS(text){text=text.replace(/\s+/g,' ').trim();if(!text)return[];const out=[];for(let p of text.split(/(?<=[.!?])\s+(?=[\p{Lu}\p{N}"'(\[“‘])/u)){p=p.trim();while(p.length>320){let c=p.lastIndexOf(' ',240);if(c<80)c=240;out.push(p.slice(0,c).trim());p=p.slice(c).trim()}if(p.length>2)out.push(p)}return out}
+function md(raw){const out=[];let cur={title:'Introduction',text:''};for(const line of raw.split(/\r?\n/)){const m=line.match(/^\s*#{1,6}\s+(.*)/);if(m){if(cur.text.trim())out.push(cur);cur={title:m[1].trim(),text:''}}else cur.text+=line+'\n'}if(cur.text.trim())out.push(cur);return out}
+let S=[],SEC=[],df=new Map(),surf=new Map(),N=0,avg=1,vtri=null,topic='';
+const idf=t=>{const n=df.get(t)||0;return Math.log(1+(N-n+.5)/(n+.5))};
+function surface(t){const m=surf.get(t);if(!m)return t;let b=t,c=0;for(const[w,n]of m)if(n>c){b=w;c=n}return b}
+function index(input){
+  let secs=input.presplit?input.presplit.map(s=>({title:String(s.title||'Section'),ss:s.ss})):(input.sections||md(input.raw||'')).map(s=>({title:String(s.title||'Section').slice(0,80),ss:splitS(s.text||'')})).filter(s=>s.ss.length);
+  if(!input.presplit&&secs.length===1&&secs[0].ss.length>12){const a=secs[0].ss,k=Math.max(5,Math.ceil(a.length/8)),base=secs[0].title;secs=[];for(let i=0;i<a.length;i+=k)secs.push({title:(/^(Introduction|Page 1)$/.test(base)?'Part ':base+' · part ')+(i/k+1),ss:a.slice(i,i+k)})}
+  if(!input.presplit&&secs.length>10){const g=Math.ceil(secs.length/8),m=[];for(let i=0;i<secs.length;i+=g){const p=secs.slice(i,i+g);m.push({title:p.length>1?p[0].title+' – '+p[p.length-1].title:p[0].title,ss:p.flatMap(x=>x.ss)})}secs=m}
+  S=[];SEC=secs.map(s=>s.title);df=new Map();surf=new Map();vtri=null;topic='';
+  secs.forEach((sec,si)=>{for(const t of sec.ss){const ws=words(t).filter(w=>!STOP.has(w)&&w.length>1),tm=ws.map(stem),tf=new Map();
+    ws.forEach((w,i)=>{let m=surf.get(tm[i]);if(!m)surf.set(tm[i],m=new Map());m.set(w,(m.get(w)||0)+1)});
+    tm.forEach(x=>tf.set(x,(tf.get(x)||0)+1));const tr=tri(t);
+    S.push({id:S.length+1,sec:si,text:t,terms:tm,tf,len:tm.length,tri:tr,tn:nrm(tr)});for(const k of tf.keys())df.set(k,(df.get(k)||0)+1)}});
+  N=S.length;if(!N)throw new Error('No readable text found. If this is a scanned PDF, it has no selectable text.');
+  avg=S.reduce((a,s)=>a+s.len,0)/N||1;
+  return{sections:SEC.map((t,i)=>({title:t,count:S.filter(s=>s.sec===i).length})),sents:S.map(s=>({id:s.id,sec:s.sec,text:s.text}))};
+}
+function rank(q,k=8){const qt=terms(q),qr=tri(q),qn=nrm(qr);
+  const bm=S.map(s=>{let sc=0;for(const t of qt){const f=s.tf.get(t);if(f)sc+=idf(t)*f*2.5/(f+1.5*(.25+.75*s.len/avg))}return[s.id,sc]}).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,50);
+  const tr=S.map(s=>[s.id,cos(qr,s.tri,qn,s.tn)]).sort((a,b)=>b[1]-a[1]).slice(0,50);
+  const f=new Map();bm.forEach(([id],r)=>f.set(id,(f.get(id)||0)+1/(60+r)));tr.forEach(([id,c],r)=>{if(c>.05)f.set(id,(f.get(id)||0)+.8/(60+r))});
+  return[...f].sort((a,b)=>b[1]-a[1]).slice(0,k).map(x=>x[0])}
+function fuzzy(t){if(df.has(t))return true;if(t.length<4)return false;if(!vtri)vtri=[...df.keys()].map(v=>[v,tri(v)]);const a=tri(t),an=nrm(a);return vtri.some(([v,b])=>Math.abs(v.length-t.length)<=2&&cos(a,b,an)>.75)}
+function expand(q){
+  const ws0=[...new Set(words(q).filter(w=>!STOP.has(w)&&w.length>1))],known=ws0.filter(w=>df.has(stem(w)));
+  const fix=w=>{const t=stem(w);if(df.has(t)||t.length<4)return w;if(!vtri)vtri=[...df.keys()].map(v=>[v,tri(v)]);const a=tri(t),an=nrm(a);let b=null,bv=.6;for(const[v,m]of vtri)if(Math.abs(v.length-t.length)<=2){const c=cos(a,m,an);if(c>bv){bv=c;b=v}}return b?surface(b):w};
+  const qf=ws0.map(fix).join(' ')+' '+q;return known.length<=1&&topic?qf+' '+topic:qf}
+function prep(q,lenient,ext){
+  const ws0=[...new Set(words(q).filter(w=>!STOP.has(w)&&w.length>1))];
+  const known=ws0.filter(w=>df.has(stem(w)));
+  const fix=w=>{const t=stem(w);if(df.has(t)||t.length<4)return w;if(!vtri)vtri=[...df.keys()].map(v=>[v,tri(v)]);const a=tri(t),an=nrm(a);let b=null,bv=.6;for(const[v,m]of vtri)if(Math.abs(v.length-t.length)<=2){const c=cos(a,m,an);if(c>bv){bv=c;b=v}}return b?surface(b):w};
+  const fixed=ws0.map(fix),qf=fixed.join(' ')+' '+q;
+  const q2=known.length<=1&&topic?qf+' '+topic:qf;
+  const missing=ws0.filter((w,i)=>fixed[i]===w&&!fuzzy(stem(w)));
+  const cov=ws0.length?1-missing.length/ws0.length:(topic?1:0);
+  const hits=Array.isArray(ext)?ext.filter(i=>i>=1&&i<=N).slice(0,8):rank(q2,8),qt=[...new Set(terms(q2))],qw=qt.reduce((a,t)=>a+(df.has(t)?idf(t):0),0);
+  const best=hits.length&&qw?Math.max(...hits.slice(0,5).map(id=>qt.reduce((a,t)=>a+(S[id-1].tf.has(t)?idf(t):0),0)))/qw:0;
+  const silent=!hits.length||cov<(lenient?.34:.5)||(!lenient&&best<.45);
+  if(!silent)topic=[...new Set(terms(q2).filter(t=>df.has(t)))].slice(0,6).join(' ');
+  const near=[...new Set(hits.slice(0,6).map(id=>SEC[S[id-1].sec]))].slice(0,3);
+  return{q2,cov,missing,hits,near,silent}}
+function qcov(s,qt){let w=0,h=0;for(const t of qt)if(df.has(t)){w+=idf(t);if(s.tf.has(t))h+=idf(t)}return w?h/w:0}
+function extractive(q,ids,k=3){const qr=tri(q),qn=nrm(qr),qt=new Set(terms(q));
+  const pool=ids.map(i=>S[i-1]).map(s=>({s,rel:cos(qr,s.tri,qn,s.tn)+.1*s.terms.filter(t=>qt.has(t)).length}));
+  const top=Math.max(0,...pool.map(p=>p.rel)),ch=[];
+  while(pool.length&&ch.length<k){let bi=0,bv=-1e9;pool.forEach((p,i)=>{const red=Math.max(0,...ch.map(c=>cos(p.s.tri,c.s.tri,p.s.tn,c.s.tn)));const v=.7*p.rel-.3*red;if(v>bv){bv=v;bi=i}});
+    const p=pool.splice(bi,1)[0];if(ch.length&&(p.rel<top*.6||qcov(p.s,qt)<.6))break;ch.push(p)}
+  return ch.map(p=>p.s).sort((a,b)=>a.id-b.id).map(s=>s.text+' [S'+s.id+']').join(' ')}
+const nums=t=>(t.match(/\d+(?:[.,]\d+)?/g)||[]).map(n=>n.replace(',','.'));
+function audit(ans){
+  ans=ans.replace(/\*\*|__/g,'').replace(/\[((?:S\d+\s*,\s*)+S\d+)\]/g,(m,g)=>g.split(/\s*,\s*/).map(x=>'['+x+']').join(''));
+  const parts=ans.split(/((?:\s*\[S\d+\](?:\s*[,;])?)+)/),out=[];
+  for(let i=0;i<parts.length;i+=2){
+    const claim=parts[i].replace(/^[\s.,;:)\-–]+/,'').trim();if(!/[\p{L}\p{N}]/u.test(claim))continue;
+    const cites=[...new Set([...(parts[i+1]||'').matchAll(/\[S(\d+)\]/g)].map(m=>+m[1]).filter(c=>c>=1&&c<=N))];
+    let st='bad',why='No citation was given for this.';
+    if(cites.length){const ev=new Set(),evn=new Set();cites.forEach(c=>{S[c-1].terms.forEach(t=>ev.add(t));nums(S[c-1].text).forEach(n=>evn.add(n))});
+      const ct=[...new Set(terms(claim))];let hit=0;
+      for(const t of ct){if(ev.has(t)){hit++;continue}const a=tri(t),an=nrm(a);for(const e of ev)if(Math.abs(e.length-t.length)<=2&&cos(a,tri(e),an)>.7){hit+=.8;break}}
+      const sc=ct.length?hit/ct.length:1,badNum=nums(claim.replace(/\[S\d+\]/g,'')).filter(n=>!evn.has(n));
+      if(badNum.length){st='bad';why='The number '+badNum[0]+' is not in the cited sentence.'}
+      else if(sc>=.5){st='ok';why=''}else if(sc>=.25){st='loose';why='Only partly matches the cited sentence.'}else why='The cited sentence does not support this.'}
+    out.push({claim,cites,st,why})}
+  return out}
+function quiz(){const c=S.filter(s=>s.len>=5);if(!c.length)return null;
+  const top=c.map(s=>[s,s.terms.reduce((a,t)=>a+idf(t),0)/Math.sqrt(s.len)]).sort((a,b)=>b[1]-a[1]).slice(0,15),s=top[Math.floor(Math.random()*top.length)][0];
+  const ws=(s.text.match(/[\p{L}][\p{L}\p{N}\-]+/gu)||[]).filter(w=>!STOP.has(w.toLowerCase())&&w.length>3);if(!ws.length)return null;
+  const ks=w=>idf(stem(w.toLowerCase()))+.08*w.length,key=ws.reduce((b,w)=>ks(w)>ks(b)?w:b),i=s.text.indexOf(key);
+  return{before:s.text.slice(0,i),after:s.text.slice(i+key.length),key,id:s.id}}
+function checkQuiz(g,key){g=String(g).trim().toLowerCase();return g===key.toLowerCase()||(g.length>2&&cos(tri(g),tri(key))>.7)}
+function tmap(){return SEC.map((title,i)=>{const m=new Map();S.forEach(s=>{if(s.sec===i)s.terms.forEach(t=>m.set(t,(m.get(t)||0)+idf(t)))});return{title,terms:[...m].sort((a,b)=>b[1]-a[1]).slice(0,6).map(x=>surface(x[0]))}})}
+function summary(){return SEC.map((t,i)=>{const ss=S.filter(s=>s.sec===i),m=new Map();ss.forEach(s=>s.terms.forEach(x=>m.set(x,(m.get(x)||0)+1)));
+  let b=ss[0],bv=-1;ss.forEach((s,j)=>{const v=s.terms.reduce((a,x)=>a+(m.get(x)-1)*idf(x),0)/Math.sqrt(s.len+1)+(j===0?.4:0);if(v>bv){bv=v;b=s}});return b.id})}
+return{ping:()=>1,index,expand,prep,rank,extractive,audit,quiz,checkQuiz,tmap,summary};
+})();
+</script>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const SAMPLE=`# How solar panels work
+Solar panels turn sunlight into electricity using photovoltaic cells. Most panels are made of silicon, a semiconductor that releases electrons when photons strike it. A typical home panel produces between 250 and 400 watts in full sun. Panels still generate some power on cloudy days, usually 10 to 25 percent of their normal output.
+# Efficiency
+Efficiency is the share of sunlight a panel turns into usable electricity. Monocrystalline panels reach about 22 percent efficiency, while polycrystalline panels reach about 17 percent. Heat lowers efficiency, so panels perform slightly worse on very hot days. Facing panels toward the equator at an angle close to the local latitude gives the most energy over a year.
+# Storing energy
+Batteries store extra solar energy for use at night. Lithium-ion batteries are the most common choice because they are compact and last about ten years. An inverter converts the direct current from panels and batteries into alternating current for the home. Without a battery, extra energy can be sent to the grid in places that allow net metering.
+# Installation
+A typical home system needs between 15 and 25 panels. Installers first check the roof's strength, shade and direction. Most installations take one to three days once permits are approved.
+# Care and maintenance
+Solar panels need very little maintenance. Cleaning them twice a year removes dust and bird droppings that block sunlight. Most manufacturers offer a 25-year performance warranty. Inverters usually need replacing once, after about 10 to 15 years.`;
+
+/* ---------- engine in a Web Worker, with a main-thread fallback ---------- */
+const GLUE='\nonmessage=e=>{const{id,fn,args}=e.data;let r,err;try{r=Engine[fn](...args)}catch(x){err=String(x&&x.message||x)}postMessage({id,r,err})};';
+let W=null,seq=0,lastInput=null,where='main thread';const pend=new Map();
+function toLocal(){if(!W)return;W=null;where='main thread';if(lastInput)try{Engine.index(lastInput)}catch(e){}
+  for(const[id,p]of pend){pend.delete(id);try{p.res(Engine[p.fn](...p.args))}catch(e){p.rej(e)}}}
+try{W=new Worker(URL.createObjectURL(new Blob([$('#eng').textContent+GLUE],{type:'text/javascript'})));
+  W.onmessage=e=>{const p=pend.get(e.data.id);if(!p)return;pend.delete(e.data.id);e.data.err?p.rej(new Error(e.data.err)):p.res(e.data.r)};
+  W.onerror=toLocal;where='Web Worker'}catch(e){W=null}
+const call=(fn,...args)=>W?new Promise((res,rej)=>{const id=++seq;pend.set(id,{res,rej,fn,args});W.postMessage({id,fn,args})}):Promise.resolve().then(()=>Engine[fn](...args));
+if(W)setTimeout(()=>{if(W&&pend.size&&[...pend.values()].some(p=>p.fn==='ping'))toLocal()},2500);
+
+/* ---------- icons ---------- */
+const I={ok:'<svg viewBox="0 0 16 16"><path d="M3.8 8.6l2.7 2.6 5.8-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+loose:'<svg viewBox="0 0 16 16"><path d="M3 9.2c1.6-2.2 3.3-2.2 5 0s3.4 2.2 5 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
+bad:'<svg viewBox="0 0 16 16"><path d="M8 3.5v5.5M8 12.2v.1" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>',
+say:'<svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5v14l-4.5-4.5H4z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 010 7M18 6a8.5 8.5 0 010 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+copy:'<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15.5V6a2 2 0 012-2h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+mute:'<svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5v14l-4.5-4.5H4z" fill="currentColor"/><path d="M16 9.5l5 5M21 9.5l-5 5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>'};
+const TAG={ok:'Verified',loose:'Loosely supported',bad:'Unverified'};
+
+/* ---------- state ---------- */
+let SECS=[],SENTS=[],docName='',seen=new Set(),lit=new Set(),focus=0,hover=0,thinking=false,beamT=0,busy=false;
+let mode='local',picked=false,aiReady=false,tts=null,dict=null,hist=[];
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- constellation ---------- */
+const cv=$('#cv'),cx=cv.getContext('2d'),sky=$('#sky');let Wd=0,Ht=0,stars=[],clusters=[],core={x:0,y:0},orb={x:0,y:0,rx:0,ry:0};const BG=document.createElement('canvas');
+function bgStars(){const d=Math.min(2,devicePixelRatio||1);BG.width=Wd*d;BG.height=Ht*d;const x=BG.getContext('2d');x.scale(d,d);for(let i=0;i<Wd*Ht/2600;i++){x.globalAlpha=.15+Math.random()*.35;const r=Math.random()*1.1+.3;x.fillStyle='#fff';x.beginPath();x.arc(Math.random()*Wd,Math.random()*Ht,r,0,6.283);x.fill()}}
+function sprite(r,g,b){const z=48,c=document.createElement('canvas');c.width=c.height=z;const x=c.getContext('2d'),gr=x.createRadialGradient(z/2,z/2,0,z/2,z/2,z/2);
+  gr.addColorStop(0,`rgba(${r},${g},${b},1)`);gr.addColorStop(.18,`rgba(${r},${g},${b},.95)`);gr.addColorStop(.4,`rgba(${r},${g},${b},.35)`);gr.addColorStop(1,`rgba(${r},${g},${b},0)`);x.fillStyle=gr;x.fillRect(0,0,z,z);return c}
+const SPW=sprite(255,255,255),SPS=sprite(255,210,63),SPC=sprite(255,90,95);
+function layout(){const r=sky.getBoundingClientRect();Wd=r.width;Ht=r.height;const d=Math.min(2,devicePixelRatio||1);cv.width=Wd*d;cv.height=Ht*d;cx.setTransform(d,0,0,d,0,0);
+  bgStars();const n=SECS.length;if(!n)return;const top=96,bot=44,cy=top+(Ht-top-bot)/2,st=n===2?Math.PI:-Math.PI/2,rx=Wd*.32,ry=(Ht-top-bot)*.33,R=Math.min(Wd*.9,Ht-top-bot)*(n<=2?.2:n<=4?.15:n<=7?.12:.095);
+  core={x:Wd/2,y:n===1?Ht-bot-30:cy};orb={x:Wd/2,y:cy,rx,ry};
+  clusters=SECS.map((s,i)=>{const a=st+2*Math.PI*i/n;return{x:n>1?Wd/2+rx*Math.cos(a):Wd/2,y:n>1?cy+ry*Math.sin(a):cy-20,R,title:s.title}});
+  const cnt=SECS.map(()=>0);stars=SENTS.map(s=>{const c=clusters[s.sec],i=cnt[s.sec]++,k=SECS[s.sec].count,rr=c.R*Math.sqrt((i+.5)/k),a=i*2.39996+s.sec;return{id:s.id,sec:s.sec,x:c.x+rr*Math.cos(a),y:c.y+rr*Math.sin(a),ph:Math.random()*6.28}});
+  redraw()}
+const secCov=i=>{const c=SECS[i].count;let s=0;for(const id of seen)if(SENTS[id-1]&&SENTS[id-1].sec===i)s++;return Math.round(s/c*100)};
+const trunc=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s;
+function draw(t){cx.clearRect(0,0,Wd,Ht);if(BG.width)cx.drawImage(BG,0,0,Wd,Ht);if(!stars.length)return;
+  if(clusters.length>2){cx.strokeStyle='rgba(255,255,255,.14)';cx.lineWidth=1;cx.setLineDash([3,6]);cx.beginPath();cx.ellipse(orb.x,orb.y,orb.rx,orb.ry,0,0,6.283);cx.stroke();cx.setLineDash([])}
+  cx.lineWidth=1;for(let i=1;i<stars.length;i++){const a=stars[i-1],b=stars[i];if(a.sec!==b.sec||SECS[a.sec].count>9)continue;cx.strokeStyle=seen.has(a.id)&&seen.has(b.id)?'rgba(255,210,63,.45)':'rgba(255,255,255,.16)';cx.beginPath();cx.moveTo(a.x,a.y);cx.lineTo(b.x,b.y);cx.stroke()}
+  const p=still?1:Math.min(1,(t-beamT)/800);cx.lineWidth=1.5;
+  for(const id of lit){const s=stars[id-1];if(!s)continue;const ex=s.x+(core.x-s.x)*p,ey=s.y+(core.y-s.y)*p,g=cx.createLinearGradient(s.x,s.y,ex,ey);g.addColorStop(0,'rgba(255,210,63,.85)');g.addColorStop(1,'rgba(255,210,63,.08)');cx.strokeStyle=g;cx.beginPath();cx.moveTo(s.x,s.y);cx.lineTo(ex,ey);cx.stroke()}
+  if(thinking){const a=t*.004;cx.strokeStyle='rgba(255,255,255,.5)';cx.lineWidth=2.5;cx.beginPath();cx.arc(core.x,core.y,34,a,a+1.4);cx.stroke();cx.strokeStyle='rgba(255,210,63,.6)';cx.beginPath();cx.arc(core.x,core.y,48,-a*1.4,-a*1.4+.9);cx.stroke()}
+  const cs=(thinking?92:70)+(still?0:8*Math.sin(t*.003));cx.drawImage(SPW,core.x-cs/2,core.y-cs/2,cs,cs);
+  for(const s of stars){let sp=SPW,z=16,al=.7+(still?0:.3*Math.sin(t*.002+s.ph));
+    if(seen.has(s.id)){sp=SPS;al=.95;z=18}if(lit.has(s.id)){sp=SPS;al=1;z=28+(still?0:4*Math.sin(t*.006+s.ph))}if(s.id===focus){sp=SPC;al=1;z=36}if(s.id===hover){z+=8;al=1}
+    cx.globalAlpha=al;cx.drawImage(sp,s.x-z/2,s.y-z/2,z,z)}
+  cx.globalAlpha=1;
+  if(focus&&stars[focus-1]){const s=stars[focus-1];cx.strokeStyle='#ff5a5f';cx.lineWidth=2;cx.beginPath();cx.arc(s.x,s.y,12+(still?0:2.5*Math.sin(t*.008)),0,6.283);cx.stroke()}
+  cx.textAlign='center';clusters.forEach((c,i)=>{let y=c.y-c.R-28;if(y<92)y=c.y+c.R+24;const x=Math.max(70,Math.min(Wd-70,c.x));
+    cx.font='600 14px Sora, sans-serif';cx.fillStyle='#fff';cx.fillText(trunc(c.title,26),x,y);cx.font='500 13px "DM Sans", sans-serif';cx.fillStyle='rgba(255,255,255,.72)';cx.fillText(secCov(i)+'% explored',x,y+16)})}
+function redraw(){if(still)draw(performance.now())}
+if(!still){const loop=t=>{draw(t);requestAnimationFrame(loop)};requestAnimationFrame(loop)}
+const skyRO=new ResizeObserver(layout);skyRO.observe(sky);
+document.fonts&&document.fonts.ready.then(redraw);
+function nearest(e){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let b=null,bd=196;for(const s of stars){const d=(s.x-x)**2+(s.y-y)**2;if(d<bd){bd=d;b=s}}return b}
+const tip=$('#tip');
+cv.addEventListener('pointermove',e=>{const s=nearest(e);hover=s?s.id:0;cv.style.cursor=s?'pointer':'';if(!s){tip.classList.remove('on');redraw();return}
+  tip.innerHTML=`<small>S${s.id} · ${esc(SECS[s.sec].title)}</small>`+esc(SENTS[s.id-1].text);
+  const tw=Math.min(300,Wd-24);tip.style.left=Math.max(12,Math.min(Wd-tw-12,s.x-tw/2))+'px';tip.style.top=(s.y>Ht/2?s.y-tip.offsetHeight-16:s.y+16)+'px';tip.classList.add('on');redraw()});
+cv.addEventListener('pointerleave',()=>{hover=0;tip.classList.remove('on');redraw()});
+cv.addEventListener('click',e=>{const s=nearest(e);if(s)showSource(s.id)});
+
+function showSource(id){const s=SENTS[id-1];if(!s)return;focus=id;seen.add(id);updateCov();tip.classList.remove('on');
+  const lo=Math.max(1,id-2),hi=Math.min(SENTS.length,id+2),rows=[];for(let i=lo;i<=hi;i++)if(SENTS[i-1].sec===s.sec)rows.push(`<p class="${i===id?'me':''}"><span>S${i}</span>${esc(SENTS[i-1].text)}</p>`);
+  const el=$('#src');el.innerHTML=`<header><b>${esc(SECS[s.sec].title)}</b><button aria-label="Close" id="srcX">×</button></header>`+rows.join('');el.hidden=false;
+  $('#srcX').onclick=()=>{el.hidden=true;focus=0;redraw()};if(innerWidth<=860)sky.scrollIntoView({behavior:'smooth',block:'start'});redraw()}
+function updateCov(){saveCov();const p=SENTS.length?Math.round(seen.size/SENTS.length*100):0;$('#covp').textContent=p+'%';$('#covfg').style.strokeDashoffset=163.4*(1-p/100);redraw()}
+function setThinking(v){thinking=v;redraw()}
+
+/* ---------- chat ---------- */
+const log=$('#log');
+const scrollLog=()=>{log.scrollTop=log.scrollHeight};
+function addUser(q){const d=document.createElement('div');d.className='msg me';d.textContent=q;log.appendChild(d);scrollLog()}
+function addBot(html){const d=document.createElement('div');d.className='msg bot';d.innerHTML=html;log.appendChild(d);scrollLog();return d}
+const thinkHTML=t=>`<div class="think"><span class="dots"><i></i><i></i><i></i></span><span class="tt">${esc(t)}</span></div><div class="tools"></div><div class="stream"></div>`;
+function silentHTML(p){return`<div class="silent"><div class="sh">${I.mute}<b class="h">Your document doesn't cover this.</b></div>`+
+  (p.missing&&p.missing.length?`<p>Words not found anywhere in it: ${p.missing.slice(0,6).map(w=>`<s>${esc(w)}</s>`).join(' ')}</p>`:'<p>I searched it, but nothing there answers this, so I won\'t guess.</p>')+
+  (p.near&&p.near.length?`<p>Closest topics it does discuss:</p><div class="row">${p.near.map(t=>`<button class="chipq" data-q="What does the document say about ${esc(t)}?">${esc(t)}</button>`).join('')}</div>`:'')+'</div>'}
+function renderAnswer(el,rep,cov,via,note){
+  const n=rep.length,ok=rep.filter(r=>r.st==='ok').length,lo=rep.filter(r=>r.st==='loose').length,conf=Math.round(((ok+.5*lo)/Math.max(n,1)*.7+cov*.3)*100);
+  el.innerHTML=(note?`<p class="note">${esc(note)}</p>`:'')+`<ol class="claims">${rep.map((r,i)=>`<li class="${r.st}" style="--d:${i*110}ms"><span class="b" role="img" aria-label="${TAG[r.st]}" title="${TAG[r.st]}">${I[r.st]}</span><span>${esc(r.claim)} ${r.cites.map(c=>`<button class="cite" data-id="${c}" aria-label="Open sentence ${c}">S${c}</button>`).join('')}${r.why?`<small>${esc(r.why)}</small>`:''}</span></li>`).join('')}</ol>`+
+  `<footer class="af"><svg class="ring" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="18" class="tr"/><circle cx="22" cy="22" r="18" class="fg" style="stroke-dashoffset:113.1"/></svg><div><b>${conf}%</b> evidence confidence<br><small>${ok} verified · ${lo} loose · ${n-ok-lo} unverified · ${esc(via)}</small></div><span class="sp"></span><button class="ic say" aria-label="Read aloud" title="Read aloud">${I.say}</button><button class="ic copy" aria-label="Copy answer" title="Copy answer">${I.copy}</button></footer>`;
+  el.dataset.plain=rep.map(r=>r.claim).join(' ');el.dataset.cited=rep.map(r=>r.claim+' '+r.cites.map(c=>'[S'+c+']').join('')).join(' ');
+  const fg=el.querySelector('.fg');requestAnimationFrame(()=>requestAnimationFrame(()=>{fg.style.strokeDashoffset=113.1*(1-conf/100)}));scrollLog()}
+const fmt=id=>`[S${id}] (${SECS[SENTS[id-1].sec].title}) ${SENTS[id-1].text}`;
+
+async function viaClaude(payload,bub){
+  bub.querySelector('.tt').textContent='Claude is reading the evidence…';
+  const {data,error}=await sb.functions.invoke('askmydoc',{body:{doc_id:docId,history:hist.slice(-3),...payload}});
+  if(error||!data||data.error)throw{code:(data&&data.error)||'failed'};
+  const tools=bub.querySelector('.tools');(data.searches||[]).forEach(q=>{const sp=document.createElement('span');sp.textContent='Claude searched: '+q;tools.appendChild(sp)});
+  return String(data.text||'')}
+function failNote(e){if(e&&e.code==='no_key'){aiOff();return'Claude is not set up on the server, so this answer was picked straight from your document.'}
+  return "Claude couldn't answer just now, so this answer was picked straight from your document."}
+async function dbSearch(q){if(!online||!docId)return null;try{const {data,error}=await sb.rpc('amd_search',{p_doc:docId,p_q:q,p_k:8});return error?null:data.map(r=>r.n)}catch(e){return null}}
+
+async function ask(q,local){q=q.trim();if(!q||busy||!SENTS.length)return;busy=true;addUser(q);saveMsg('user',{q});
+  const useAI=mode==='claude'&&aiReady&&online&&docId&&!local,bub=addBot(thinkHTML(online&&docId?'Searching your document in Postgres…':`Searching ${SENTS.length} sentences…`));setThinking(true);$('#src').hidden=true;focus=0;
+  try{const q2=await call('expand',q),dbHits=await dbSearch(q2),pre=await call('prep',q,!!useAI,dbHits);lit=new Set(pre.hits.slice(0,5));beamT=performance.now();
+    if(pre.silent){lit.clear();bub.innerHTML=silentHTML(pre);saveMsg('bot',{type:'silent',missing:pre.missing,near:pre.near});return}
+    let ans=null,note='',via=(useAI?'Answer by Claude':'Picked on-device')+(dbHits?' · searched in Postgres':'');
+    if(useAI){try{ans=await viaClaude({question:q,query:q2},bub)}catch(e){note=failNote(e);via='Picked on-device · searched in Postgres'}}
+    if(ans!=null&&/NOT_IN_DOCUMENT/.test(ans)){lit.clear();bub.innerHTML=silentHTML({near:pre.near});saveMsg('bot',{type:'silent',missing:[],near:pre.near});return}
+    if(ans==null)ans=await call('extractive',pre.q2,pre.hits);
+    const rep=await call('audit',ans);if(!rep.length){bub.innerHTML=silentHTML({near:pre.near});return}
+    lit=new Set(rep.flatMap(r=>r.cites));lit.forEach(i=>seen.add(i));beamT=performance.now();
+    renderAnswer(bub,rep,pre.cov,via,note);hist.push({q,a:bub.dataset.plain});updateCov();saveMsg('bot',{type:'answer',rep,cov:pre.cov,via,note})}
+  catch(e){bub.innerHTML=`<p>Something went wrong: ${esc(e.message||e)}</p>`}
+  finally{busy=false;setThinking(false)}}
+
+async function summarize(){if(busy||!SENTS.length)return;busy=true;addUser('Summarize this document');saveMsg('user',{q:'Summarize this document'});const bub=addBot(thinkHTML('Finding the key sentence of each section…'));setThinking(true);
+  try{const ids=await call('summary');lit=new Set(ids);beamT=performance.now();let ans=null,note='',via='Picked on-device';
+    if(mode==='claude'&&aiReady&&online&&docId){try{ans=await viaClaude({task:'summary',ids},bub);via='Summary by Claude'}catch(e){note=failNote(e)}}
+    if(ans==null||/NOT_IN_DOCUMENT/.test(ans))ans=ids.map(i=>SENTS[i-1].text+' [S'+i+']').join(' ');
+    const rep=await call('audit',ans);lit=new Set(rep.flatMap(r=>r.cites));lit.forEach(i=>seen.add(i));renderAnswer(bub,rep,1,via,note);updateCov();saveMsg('bot',{type:'answer',rep,cov:1,via,note})}
+  catch(e){bub.innerHTML=`<p>Something went wrong: ${esc(e.message||e)}</p>`}finally{busy=false;setThinking(false)}}
+let qn=0;
+async function quizMe(){if(!SENTS.length)return;addUser('Quiz me');const r=await call('quiz');if(!r){addBot('<p>This document is too short for a quiz.</p>');return}
+  const id='qin'+(++qn);addBot(`<div class="quiz"><p class="ql">Fill in the blank</p><p class="qs">${esc(r.before)}<input class="qin" id="${id}" aria-label="Missing word" autocomplete="off" style="width:${Math.max(5,r.key.length+2)}ch">${esc(r.after)}</p><div class="row"><button class="chipq qchk" data-k="${esc(r.key)}" data-id="${r.id}" data-in="${id}">Check</button><button class="chipq qshow" data-k="${esc(r.key)}" data-id="${r.id}" data-in="${id}">Show answer</button></div><p class="qres" aria-live="polite"></p></div>`);
+  setTimeout(()=>{const el=document.getElementById(id);el&&el.focus({preventScroll:true})},300)}
+async function topicMap(){if(!SENTS.length)return;addUser('Show me a topic map');const m=await call('tmap');
+  addBot(`<div class="tm">${m.map((s,i)=>`<div><h3>${esc(s.title)}</h3><div class="bar"><i style="width:${secCov(i)}%"></i></div><small class="via">${secCov(i)}% explored · ${SECS[i].count} sentences</small><div class="row" style="margin-top:6px">${s.terms.map(t=>`<button class="chipq" data-q="What does the document say about ${esc(t)}?">${esc(t)}</button>`).join('')}</div></div>`).join('')}</div>`)}
+function gaps(){if(!SENTS.length)return;addUser("What haven't I read?");const un=SECS.map((s,i)=>({t:s.title,p:secCov(i)})).sort((a,b)=>a.p-b.p);
+  const total=Math.round(seen.size/SENTS.length*100);
+  addBot(`<p><b class="h" style="font-size:20px">You've explored ${total}% of the document.</b></p><div class="tm">${un.map(u=>`<div><b>${esc(u.t)}</b><div class="bar"><i style="width:${u.p}%"></i></div><small class="via">${u.p}% explored</small></div>`).join('')}</div>`+
+    (un.filter(u=>u.p<50).length?`<p style="margin-top:12px">Try asking about:</p><div class="row">${un.filter(u=>u.p<50).slice(0,4).map(u=>`<button class="chipq" data-q="What does the document say about ${esc(u.t)}?">${esc(u.t)}</button>`).join('')}</div>`:'<p style="margin-top:12px">You have covered every section. Nice work.</p>'))}
+
+log.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.classList.contains('cite'))return showSource(+b.dataset.id);
+  if(b.classList.contains('qchk')||b.classList.contains('qshow')){const box=b.closest('.quiz'),inp=document.getElementById(b.dataset.in),res=box.querySelector('.qres'),key=b.dataset.k,id=+b.dataset.id;
+    seen.add(id);updateCov();box.classList.remove('win','lose');void box.offsetWidth;
+    if(b.classList.contains('qshow')){inp.value=key;res.textContent=`The answer is "${key}". It's from sentence S${id}.`;return}
+    const ok=await call('checkQuiz',inp.value,key);res.textContent=ok?`Correct! It's from sentence S${id}.`:`Not quite. The answer is "${key}".`;res.style.color=ok?'var(--blue)':'var(--coral)';box.classList.add(ok?'win':'lose');if(ok){lit=new Set([id]);beamT=performance.now();redraw()}return}
+  if(b.classList.contains('chipq')&&b.dataset.q)return ask(b.dataset.q);
+  const m=b.closest('.bot');if(!m)return;
+  if(b.classList.contains('copy')){try{await navigator.clipboard.writeText(m.dataset.cited||m.textContent);toast('Answer copied with its sources')}catch(x){toast('Copy was blocked here')}}
+  if(b.classList.contains('say')&&tts){if(b.classList.contains('on')){tts.stop();return}document.querySelectorAll('.say.on').forEach(x=>x.classList.remove('on'));b.classList.add('on');tts.speak(m.dataset.plain||m.textContent).catch(()=>{}).finally(()=>b.classList.remove('on'))}});
+log.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.contains('qin')){e.preventDefault();e.target.closest('.quiz').querySelector('.qchk').click()}});
+document.querySelector('.chips').addEventListener('click',e=>{const c=e.target.closest('button');if(!c)return;({sum:summarize,quiz:quizMe,map:topicMap,gap:gaps})[c.dataset.cmd]()});
+
+const q=$('#q');
+$('#ask').addEventListener('submit',e=>{e.preventDefault();const v=q.value;if(!v.trim()||busy)return;q.value='';q.style.height='';ask(v)});
+q.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('#ask').requestSubmit()}});
+q.addEventListener('input',()=>{q.style.height='';q.style.height=Math.min(140,q.scrollHeight)+'px'});
+
+let tt;function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>el.classList.remove('on'),2600)}
+
+/* ---------- modes ---------- */
+function setMode(m){mode=m;$('#mClaude').setAttribute('aria-pressed',m==='claude');$('#mLocal').setAttribute('aria-pressed',m==='local')}
+function aiOff(){aiReady=false;document.body.classList.remove('ai');setMode('local')}
+$('#mClaude').onclick=()=>{picked=true;setMode('claude')};$('#mLocal').onclick=()=>{picked=true;setMode('local')};
+
+/* ---------- loading documents ---------- */
+const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',PDFW='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',MAM='https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js';
+const loadOne=src=>new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>{s.remove();rej(new Error('Could not load the file reader. Check your connection and try again.'))};document.head.appendChild(s)});
+const loadScript=src=>loadOne('lib/'+src.split('/').pop()).catch(()=>loadOne(src));
+function showLoad(t,p){$('#load').hidden=false;$('#lt').textContent=t;$('#lb').style.width=Math.round((p||0)*100)+'%'}
+const hideLoad=()=>{$('#load').hidden=true};
+async function openFile(f){if(!f)return;const ext=(f.name.split('.').pop()||'').toLowerCase();showLoad('Reading '+f.name+'…',.02);
+  try{let input;
+    if(ext==='pdf'){if(!window.pdfjsLib){showLoad('Loading the PDF reader…',.05);await loadScript(PDFJS);await loadScript(PDFW)}
+      pdfjsLib.GlobalWorkerOptions.workerSrc=document.querySelector('script[src$="pdf.worker.min.js"]').src;const doc=await pdfjsLib.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise,secs=[];
+      for(let i=1;i<=doc.numPages;i++){showLoad(`Reading page ${i} of ${doc.numPages}`,i/doc.numPages);const tc=await(await doc.getPage(i)).getTextContent();secs.push({title:'Page '+i,text:tc.items.map(x=>x.str+(x.hasEOL?'\n':' ')).join('')})}
+      input={sections:secs}}
+    else if(ext==='docx'){if(!window.mammoth){showLoad('Loading the Word reader…',.1);await loadScript(MAM)}showLoad('Reading '+f.name+'…',.6);
+      const r=await mammoth.convertToHtml({arrayBuffer:await f.arrayBuffer()}),d=new DOMParser().parseFromString(r.value,'text/html'),secs=[];let cur={title:'Introduction',text:''};
+      for(const el of d.body.children){if(/^H[1-6]$/.test(el.tagName)){if(cur.text.trim())secs.push(cur);cur={title:el.textContent.trim()||'Section',text:''}}else cur.text+=el.textContent+'\n'}
+      if(cur.text.trim())secs.push(cur);input={sections:secs}}
+    else if(/^(txt|md|markdown|text|csv|json|html?|log)$/.test(ext)||(f.type||'').startsWith('text')){let raw=await f.text();if(/^html?$/.test(ext))raw=new DOMParser().parseFromString(raw,'text/html').body.textContent;input={raw}}
+    else throw new Error('Please use a PDF, Word (.docx), text or markdown file.');
+    await loadDoc(f.name,input)}
+  catch(e){hideLoad();toast(e.message||String(e))}}
+async function loadDoc(name,input,quiet,savedId){showLoad('Building the search index…',.9);const res=await call('index',input);lastInput=input;
+  SECS=res.sections;SENTS=res.sents;docName=name;seen=new Set();lit=new Set();focus=0;hist=[];docId=null;$('#src').hidden=true;
+  $('#dn').textContent=name;layout();
+  if(savedId)docId=savedId;else if(!quiet)docId=await saveDoc(name,res);
+  $('#ds').textContent=`${SENTS.length} sentences · ${SECS.length} sections`+(docId?' · saved in your library':(quiet?' · sample, not saved':online?'':' · not saved (offline)'));
+  updateCov();hideLoad();
+  if(!quiet&&!savedId){log.innerHTML='';addBot(`<p><b class="h" style="font-size:20px">${esc(name)} is ready.</b></p><p>I found ${SENTS.length} sentences in ${SECS.length} sections${docId?' and saved them to your library':''}. Ask me anything about it. I check every answer against the document before you see it.</p><div class="row"><button class="chipq" data-q="What is this document about?">What is this document about?</button></div>`)}}
+$('#file').addEventListener('change',e=>{openFile(e.target.files[0]);e.target.value=''});
+let dc=0;const drop=$('#drop');
+addEventListener('dragenter',e=>{if([...(e.dataTransfer&&e.dataTransfer.types||[])].includes('Files')){dc++;drop.hidden=false}});
+addEventListener('dragleave',()=>{if(--dc<=0){dc=0;drop.hidden=true}});
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>{e.preventDefault();dc=0;drop.hidden=true;const f=e.dataTransfer&&e.dataTransfer.files[0];if(f)openFile(f)});
+
+/* ---------- modals ---------- */
+const open=id=>{$(id).hidden=false;const f=$(id).querySelector('textarea,button');f&&f.focus()};
+document.querySelectorAll('.modal').forEach(m=>m.addEventListener('click',e=>{if(e.target===m||e.target.closest('[data-close]'))m.hidden=true}));
+addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.modal').forEach(m=>m.hidden=true)});
+$('#how').onclick=()=>{$('#engineNote').textContent=`Right now: ${online?'Supabase is connected, so search runs in Postgres and your library is saved':'Supabase is not connected, so search runs in your browser and nothing is saved'}${aiReady?', and Claude is available':', and answers are picked on-device'}${dict?'. Voice input is on':''}${tts?'. Read-aloud is on':''}.`;open('#howM')};
+$('#paste').onclick=()=>open('#pasteM');
+$('#ptgo').onclick=async()=>{const v=$('#pt').value;if(v.trim().length<20){toast('Paste a bit more text first');return}$('#pasteM').hidden=true;try{await loadDoc('Pasted text',{raw:v})}catch(e){hideLoad();toast(e.message||String(e))}};
+
+/* ---------- Supabase: library, chat history, search and AI ---------- */
+const CFG=window.AMD_CONFIG||{};let sb=null,online=false,docId=null,covT=null;
+function libKey(){let k='';try{k=localStorage.getItem('amd_library_key')||''}catch(e){}
+  if(k.length<32){k=[...crypto.getRandomValues(new Uint8Array(24))].map(b=>b.toString(16).padStart(2,'0')).join('');try{localStorage.setItem('amd_library_key',k)}catch(e){}}return k}
+const KEY=libKey();
+try{if(window.supabase&&CFG.supabaseUrl&&CFG.supabaseKey)sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseKey,{global:{headers:{'x-library-key':KEY}},auth:{persistSession:false}})}catch(e){sb=null}
+function setStatus(on,text){const st=$('#st');st.classList.toggle('on',on);st.classList.toggle('off',!on);$('#stt').textContent=text;st.title=text}
+async function connect(){if(!sb){setStatus(false,'Offline');return}
+  try{const {error}=await sb.from('amd_documents').select('id',{count:'exact',head:true});online=!error}catch(e){online=false}
+  setStatus(online,online?'Supabase connected':'Offline');if(!online)return;
+  try{const {data}=await sb.functions.invoke('askmydoc',{body:{ping:true}});if(data&&data.ai){aiReady=true;document.body.classList.add('ai');if(!picked)setMode('claude')}}catch(e){}}
+async function saveDoc(name,res){if(!online)return null;
+  try{const {data,error}=await sb.from('amd_documents').insert({name:name.slice(0,200),sections:res.sections,sentence_count:res.sents.length}).select('id').single();if(error)throw error;
+    const rows=res.sents.map(x=>({doc_id:data.id,n:x.id,section:x.sec,text:x.text}));
+    for(let i=0;i<rows.length;i+=500){showLoad(`Saving to Supabase: ${Math.min(i+500,rows.length)} of ${rows.length} sentences`,.92+.08*i/rows.length);const {error:e}=await sb.from('amd_sentences').insert(rows.slice(i,i+500));if(e)throw e}
+    return data.id}catch(e){toast('Could not save to Supabase: '+(e.message||e));return null}}
+function saveMsg(role,content){if(online&&docId)sb.from('amd_messages').insert({doc_id:docId,role,content}).then(()=>{},()=>{})}
+function saveCov(){if(!online||!docId)return;clearTimeout(covT);const id=docId,ex=[...seen];covT=setTimeout(()=>sb.from('amd_documents').update({explored:ex}).eq('id',id).then(()=>{},()=>{}),1500)}
+const when=t=>{const d=new Date(t);return d.toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})+', '+d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})};
+async function showLibrary(){open('#libM');const L=$('#libList');
+  if(!online){L.innerHTML='<div class="empty">The library needs Supabase. Check config.js and your internet connection.</div>';return}
+  L.innerHTML='<div class="empty">Loading…</div>';
+  const {data,error}=await sb.from('amd_documents').select('id,name,sentence_count,explored,created_at').order('created_at',{ascending:false}).limit(100);
+  if(error){L.innerHTML=`<div class="empty">Could not load your library: ${esc(error.message)}</div>`;return}
+  if(!data.length){L.innerHTML='<div class="empty">Your library is empty. Open a document and it will be saved here.</div>';return}
+  L.innerHTML=data.map((d,i)=>{const p=d.sentence_count?Math.round((d.explored||[]).length/d.sentence_count*100):0;
+    return`<div class="it" style="animation-delay:${i*40}ms"><div><b>${esc(d.name)}</b><small>${d.sentence_count} sentences · ${p}% explored · ${esc(when(d.created_at))}</small><div class="bar"><i style="width:${p}%"></i></div></div><button class="tb pri opn" data-id="${esc(d.id)}">Open</button><button class="tb del" data-id="${esc(d.id)}" aria-label="Delete ${esc(d.name)}">Delete</button></div>`}).join('')}
+$('#libList').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const id=b.dataset.id;
+  if(b.classList.contains('opn')){$('#libM').hidden=true;openSaved(id);return}
+  if(b.classList.contains('del')){if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='Tap again to delete';setTimeout(()=>{b.classList.remove('sure');b.textContent='Delete'},3500);return}
+    const {error}=await sb.from('amd_documents').delete().eq('id',id);if(error){toast('Could not delete: '+error.message);return}
+    if(id===docId){docId=null;$('#ds').textContent=`${SENTS.length} sentences · ${SECS.length} sections · deleted from library`}
+    toast('Deleted from your library');showLibrary()}});
+async function openSaved(id){if(busy)return;showLoad('Opening from your library…',.2);
+  try{const {data:doc,error}=await sb.from('amd_documents').select('id,name,sections,explored').eq('id',id).single();if(error)throw error;
+    let all=[];for(let from=0;;from+=1000){const {data,error:e}=await sb.from('amd_sentences').select('n,section,text').eq('doc_id',id).order('n').range(from,from+999);if(e)throw e;all=all.concat(data);showLoad(`Loading sentences: ${all.length}`,.3+.5*Math.min(1,all.length/2000));if(data.length<1000)break}
+    const pres=(doc.sections||[]).map(x=>({title:x.title,ss:[]}));all.forEach(r=>{if(pres[r.section])pres[r.section].ss.push(r.text)});
+    await loadDoc(doc.name,{presplit:pres.filter(x=>x.ss.length)},true,id);seen=new Set(doc.explored||[]);
+    const {data:msgs}=await sb.from('amd_messages').select('role,content').eq('doc_id',id).order('id').limit(300);
+    log.innerHTML='';addBot(`<p><b class="h" style="font-size:20px">${esc(doc.name)}</b></p><p>Opened from your library${msgs&&msgs.length?', with your earlier chat':''}. Ask me anything about it.</p>`);
+    let lastQ='';for(const m of msgs||[]){const c=m.content||{};
+      if(m.role==='user'){lastQ=String(c.q||'');addUser(lastQ)}
+      else if(c.type==='silent')addBot(silentHTML(c));
+      else if(c.type==='answer'&&Array.isArray(c.rep)){const el=addBot('');renderAnswer(el,c.rep,+c.cov||0,String(c.via||''),String(c.note||''));hist.push({q:lastQ,a:el.dataset.plain})}}
+    updateCov()}
+  catch(e){hideLoad();toast('Could not open it: '+(e.message||e))}}
+$('#libB').onclick=showLibrary;
+connect();
+
+/* ---------- running on your own computer: use the browser's own speech features ---------- */
+{
+  if(window.speechSynthesis){tts={speak:t=>new Promise((res,rej)=>{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.onend=res;u.onerror=rej;speechSynthesis.speak(u)}),stop:()=>speechSynthesis.cancel()};document.body.classList.add('tts')}
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(SR){dict=true;document.body.classList.add('dict');let rec=null,base='';
+    $('#mic').onclick=()=>{if(rec){rec.stop();return}rec=new SR();rec.interimResults=true;rec.lang=navigator.language||'en-US';base=q.value?q.value.trim()+' ':'';
+      rec.onresult=e=>{let t='';for(const r of e.results)t+=r[0].transcript;q.value=base+t};
+      rec.onend=()=>{rec=null;$('#mic').classList.remove('on');q.focus()};rec.onerror=()=>toast('Voice input is not available right now');
+      rec.start();$('#mic').classList.add('on')}}
+}
+
+/* ---------- start with the sample document, mid-conversation ---------- */
+call('ping');
+loadDoc('Sample: Solar energy guide',{raw:SAMPLE},true).then(()=>{
+  addBot(`<p><b class="h" style="font-size:20px">Hi! I'm AskMyDoc.</b></p><p>Open your own PDF, Word or text file, or drop it anywhere on this page. Until then, here's a sample guide to try. Every answer I give is checked against the document.</p>`);
+  ask('How long do the batteries last?',true)}).catch(e=>toast(e.message||String(e)));
+}
+</script>
+</body>
+</html>
